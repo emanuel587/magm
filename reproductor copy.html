@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+
+<meta charset="utf-8">
+
+<meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+>
+
+<title>Reproductor</title>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: #0d0d0f;
+    color: #eee;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    padding: 14px;
+    background: #18181b;
+    border-bottom: 1px solid #303036;
+
+    position: sticky;
+    top: 0;
+
+    z-index: 10;
+
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    flex-wrap: wrap;
+}
+
+header strong {
+    font-size: 18px;
+}
+
+input,
+button {
+
+    padding: 10px 12px;
+
+    border: 1px solid #444;
+
+    background: #222;
+
+    color: #eee;
+
+    border-radius: 7px;
+}
+
+input {
+
+    width: min(500px, 70vw);
+
+    outline: none;
+}
+
+input:focus {
+
+    border-color: #777;
+}
+
+.layout {
+
+    display: grid;
+
+    grid-template-columns:
+        340px
+        minmax(0, 1fr);
+
+    height: calc(100vh - 66px);
+}
+
+aside {
+
+    overflow: auto;
+
+    background: #151517;
+
+    border-right:
+        1px solid #303036;
+}
+
+#status {
+
+    padding: 12px;
+
+    color: #aaa;
+
+    border-bottom:
+        1px solid #303036;
+
+    position: sticky;
+
+    top: 0;
+
+    background: #151517;
+
+    z-index: 2;
+}
+
+#channels {
+
+    padding-bottom: 20px;
+}
+
+.channel {
+
+    display: block;
+
+    width: 100%;
+
+    text-align: left;
+
+    border: 0;
+
+    border-bottom:
+        1px solid #29292d;
+
+    border-radius: 0;
+
+    padding: 11px 13px;
+
+    background: transparent;
+
+    cursor: pointer;
+
+    color: #eee;
+}
+
+.channel:hover,
+.channel.active {
+
+    background: #303036;
+}
+
+main {
+
+    padding: 18px;
+
+    min-width: 0;
+}
+
+#now {
+
+    font-size: 18px;
+
+    font-weight: bold;
+
+    margin-bottom: 12px;
+}
+
+.player-wrap {
+
+    position: relative;
+
+    width: 100%;
+
+    background: #000;
+
+    border-radius: 10px;
+
+    overflow: hidden;
+
+    box-shadow:
+        0 8px 30px #0008;
+}
+
+video {
+
+    display: block;
+
+    width: 100%;
+
+    height: auto;
+
+    min-height: 300px;
+
+    max-height: 78vh;
+
+    background: #000;
+}
+
+#error {
+
+    color: #ff8d8d;
+
+    white-space: pre-wrap;
+
+    margin-top: 10px;
+
+    line-height: 1.4;
+}
+
+.hint {
+
+    color: #999;
+
+    margin-top: 10px;
+
+    font-size: 13px;
+}
+
+@media (max-width: 800px) {
+
+    .layout {
+
+        grid-template-columns: 1fr;
+
+        height: auto;
+    }
+
+    aside {
+
+        max-height: 42vh;
+
+        border-right: 0;
+
+        border-bottom:
+            1px solid #303036;
+    }
+
+    main {
+
+        padding: 12px;
+    }
+
+    video {
+
+        min-height: 220px;
+    }
+}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+<strong>Reproductor</strong>
+
+<input
+    id="search"
+    placeholder="Buscar canal..."
+>
+
+<button id="reload">
+    Recargar
+</button>
+
+</header>
+
+<div class="layout">
+
+<aside>
+
+<div id="status">
+    Cargando...
+</div>
+
+<div id="channels"></div>
+
+</aside>
+
+<main>
+
+<div id="now">
+    Selecciona un canal
+</div>
+
+<div class="player-wrap">
+
+<video
+    id="video"
+    controls
+    playsinline
+    preload="metadata"
+></video>
+
+</div>
+
+<div id="error"></div>
+
+<div class="hint">
+
+Selecciona un elemento de la lista para reproducirlo.
+
+Los enlaces M3U8 utilizan HLS.js y los MP4 se reproducen directamente.
+
+</div>
+
+</main>
+
+</div>
+
+<script>
+
+const video =
+    document.getElementById("video");
+
+const box =
+    document.getElementById("channels");
+
+const status =
+    document.getElementById("status");
+
+const search =
+    document.getElementById("search");
+
+const error =
+    document.getElementById("error");
+
+const now =
+    document.getElementById("now");
+
+const reload =
+    document.getElementById("reload");
+
+
+let channels = [];
+
+let hls = null;
+
+let current = null;
+
+let playToken = 0;
+
+
+/* ============================================================
+   ERROR
+============================================================ */
+
+function clearError() {
+
+    error.textContent = "";
+}
+
+
+function showError(message) {
+
+    error.textContent = message;
+}
+
+
+/* ============================================================
+   DETENER REPRODUCTOR
+============================================================ */
+
+function stop() {
+
+    playToken++;
+
+    if (hls) {
+
+        try {
+            hls.destroy();
+        } catch (_) {}
+
+        hls = null;
+    }
+
+    try {
+        video.pause();
+    } catch (_) {}
+
+    video.removeAttribute("src");
+
+    video.load();
+}
+
+
+/* ============================================================
+   BOTÓN ACTIVO
+============================================================ */
+
+function setActive() {
+
+    document
+        .querySelectorAll(".channel")
+        .forEach(btn => {
+
+            btn.classList.toggle(
+                "active",
+                Number(btn.dataset.id) === current
+            );
+
+        });
+}
+
+
+/* ============================================================
+   REPRODUCIR
+============================================================ */
+
+async function play(c) {
+
+    const token = ++playToken;
+
+    current = c.id;
+
+    now.textContent = c.name;
+
+    clearError();
+
+    setActive();
+
+    stop();
+
+    current = c.id;
+
+    setActive();
+
+
+    const url = c.url;
+
+    const type =
+        (c.type || "").toLowerCase();
+
+
+    /* ========================================================
+       MP4 / WEBM / MOV
+    ======================================================== */
+
+    if (
+        type === "mp4" ||
+        type === "webm" ||
+        type === "mov"
+    ) {
+
+        video.src = url;
+
+        video.load();
+
+        try {
+
+            await video.play();
+
+        } catch (_) {
+
+            // El navegador puede bloquear autoplay.
+        }
+
+        return;
+    }
+
+
+    /* ========================================================
+       HLS NATIVO
+    ======================================================== */
+
+    if (
+        video.canPlayType(
+            "application/vnd.apple.mpegurl"
+        )
+    ) {
+
+        video.src = url;
+
+        video.load();
+
+        try {
+
+            await video.play();
+
+        } catch (_) {}
+
+        return;
+    }
+
+
+    /* ========================================================
+       HLS.JS
+    ======================================================== */
+
+    if (
+        window.Hls &&
+        Hls.isSupported()
+    ) {
+
+        hls = new Hls({
+
+            enableWorker: true,
+
+            lowLatencyMode: false,
+
+            backBufferLength: 30,
+
+            liveDurationInfinity: true,
+
+            manifestLoadingTimeOut: 15000,
+
+            manifestLoadingMaxRetry: 3,
+
+            levelLoadingTimeOut: 15000,
+
+            fragLoadingTimeOut: 20000,
+
+            xhrSetup: function(xhr) {
+
+                xhr.withCredentials = false;
+            }
+
+        });
+
+
+        hls.attachMedia(video);
+
+
+        hls.on(
+            Hls.Events.MEDIA_ATTACHED,
+            () => {
+
+                if (
+                    token !== playToken
+                ) {
+                    return;
+                }
+
+                hls.loadSource(url);
+
+            }
+        );
+
+
+        hls.on(
+            Hls.Events.MANIFEST_PARSED,
+            async () => {
+
+                if (
+                    token !== playToken
+                ) {
+                    return;
+                }
+
+                try {
+
+                    await video.play();
+
+                } catch (_) {}
+
+            }
+        );
+
+
+        hls.on(
+            Hls.Events.ERROR,
+            (_, data) => {
+
+                if (
+                    token !== playToken ||
+                    !data.fatal
+                ) {
+                    return;
+                }
+
+
+                if (
+                    data.type ===
+                    Hls.ErrorTypes.NETWORK_ERROR
+                ) {
+
+                    showError(
+                        "No se pudo cargar el stream.\n\n" +
+                        "Canal: " +
+                        c.name +
+                        "\n\n" +
+                        "Detalle: " +
+                        data.details
+                    );
+
+                    try {
+
+                        hls.startLoad();
+
+                    } catch (_) {}
+
+                }
+
+                else if (
+                    data.type ===
+                    Hls.ErrorTypes.MEDIA_ERROR
+                ) {
+
+                    showError(
+                        "Error de reproducción:\n" +
+                        data.details
+                    );
+
+                    try {
+
+                        hls.recoverMediaError();
+
+                    } catch (_) {}
+
+                }
+
+                else {
+
+                    showError(
+                        "No se pudo reproducir:\n" +
+                        data.details
+                    );
+
+                    try {
+
+                        hls.destroy();
+
+                    } catch (_) {}
+
+                    hls = null;
+                }
+
+            }
+        );
+
+        return;
+    }
+
+
+    showError(
+        "Este navegador no soporta este formato."
+    );
+}
+
+
+/* ============================================================
+   MOSTRAR LISTA
+============================================================ */
+
+function render() {
+
+    const q =
+        search.value
+            .trim()
+            .toLowerCase();
+
+
+    box.innerHTML = "";
+
+
+    const list =
+        channels.filter(c =>
+            c.name
+                .toLowerCase()
+                .includes(q)
+        );
+
+
+    status.textContent =
+        `Elementos: ${list.length} / ${channels.length}`;
+
+
+    const frag =
+        document.createDocumentFragment();
+
+
+    for (const c of list) {
+
+        const b =
+            document.createElement("button");
+
+
+        b.type = "button";
+
+        b.className = "channel";
+
+        b.dataset.id = c.id;
+
+        b.textContent =
+            c.id + ". " + c.name;
+
+
+        b.onclick = () => {
+
+            play(c);
+
+        };
+
+
+        if (c.id === current) {
+
+            b.classList.add("active");
+
+        }
+
+
+        frag.appendChild(b);
+    }
+
+
+    box.appendChild(frag);
+}
+
+
+/* ============================================================
+   CARGAR CANALES
+============================================================ */
+
+async function load() {
+
+    stop();
+
+    current = null;
+
+    now.textContent =
+        "Selecciona un canal";
+
+    clearError();
+
+    status.textContent =
+        "Cargando lista...";
+
+
+    try {
+
+        const r =
+            await fetch(
+                "/api/canales?" +
+                Date.now(),
+                {
+                    cache: "no-store"
+                }
+            );
+
+
+        if (!r.ok) {
+
+            throw new Error(
+                "HTTP " + r.status
+            );
+        }
+
+
+        const d =
+            await r.json();
+
+
+        channels =
+            Array.isArray(d.channels)
+                ? d.channels
+                : [];
+
+
+        render();
+
+
+        if (!channels.length) {
+
+            status.textContent =
+                "No se encontraron elementos";
+
+
+            showError(
+                "No se encontraron enlaces reproducibles en listas1 copy.html."
+            );
+
+        }
+
+    } catch (e) {
+
+        status.textContent =
+            "Error al cargar";
+
+
+        showError(
+            String(e)
+        );
+    }
+}
+
+
+/* ============================================================
+   EVENTOS
+============================================================ */
+
+search.addEventListener(
+    "input",
+    render
+);
+
+
+reload.addEventListener(
+    "click",
+    load
+);
+
+
+video.addEventListener(
+    "error",
+    () => {
+
+        if (
+            video.error &&
+            !error.textContent
+        ) {
+
+            showError(
+                "El navegador no pudo reproducir este archivo.\n\n" +
+                "Comprueba que la URL siga disponible."
+            );
+        }
+
+    }
+);
+
+
+/* ============================================================
+   INICIO
+============================================================ */
+
+load();
+
+</script>
+
+</body>
+
+</html>

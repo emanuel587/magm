@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+>
+
+<title>Reproductor HLS</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+
+    margin: 0;
+
+    min-height: 100vh;
+
+    background: #111;
+
+    color: #eee;
+
+    font-family:
+        Arial,
+        Helvetica,
+        sans-serif;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+}
+
+.contenedor {
+
+    width:
+        min(1100px, 95vw);
+}
+
+h1 {
+
+    margin:
+        0 0 15px 0;
+
+    font-size: 24px;
+}
+
+.video-box {
+
+    background: #000;
+
+    border-radius: 10px;
+
+    overflow: hidden;
+
+    box-shadow:
+        0 10px 40px rgba(0, 0, 0, .5);
+}
+
+video {
+
+    display: block;
+
+    width: 100%;
+
+    height: auto;
+
+    min-height: 400px;
+
+    background: #000;
+}
+
+.estado {
+
+    margin-top: 12px;
+
+    padding:
+        10px 12px;
+
+    background: #1d1d1d;
+
+    border-radius: 7px;
+
+    font-size: 14px;
+}
+
+.botones {
+
+    display: flex;
+
+    gap: 10px;
+
+    margin-top: 12px;
+}
+
+button {
+
+    border: 0;
+
+    border-radius: 6px;
+
+    padding:
+        10px 16px;
+
+    cursor: pointer;
+
+    background: #333;
+
+    color: #fff;
+}
+
+button:hover {
+
+    background: #444;
+}
+
+.ok {
+    color: #72e072;
+}
+
+.error {
+    color: #ff7777;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<div class="contenedor">
+
+<h1>
+    Reproductor HLS
+</h1>
+
+<div class="video-box">
+
+<video
+    id="video"
+    controls
+    playsinline
+    preload="auto"
+></video>
+
+</div>
+
+<div
+    id="estado"
+    class="estado"
+>
+    Iniciando...
+</div>
+
+<div class="botones">
+
+<button id="play">
+    ▶ Reproducir
+</button>
+
+<button id="pause">
+    ⏸ Pausar
+</button>
+
+<button id="reload">
+    ↻ Recargar
+</button>
+
+</div>
+
+</div>
+
+
+<script
+src="https://cdn.jsdelivr.net/npm/hls.js@latest">
+</script>
+
+
+<script>
+
+const video =
+    document.getElementById("video");
+
+const estado =
+    document.getElementById("estado");
+
+const PLAYLIST =
+    "/playlist.m3u8";
+
+
+function mostrarEstado(
+    texto,
+    tipo = ""
+) {
+
+    estado.textContent =
+        texto;
+
+    estado.className =
+        "estado " + tipo;
+}
+
+
+function destruirHls() {
+
+    if (window.hls) {
+
+        window.hls.destroy();
+
+        window.hls = null;
+    }
+}
+
+
+function reproducir() {
+
+    mostrarEstado(
+        "Cargando stream..."
+    );
+
+    destruirHls();
+
+    video.pause();
+
+    video.removeAttribute(
+        "src"
+    );
+
+    video.load();
+
+
+    // ========================================================
+    // HLS NATIVO
+    // ========================================================
+
+    if (
+        video.canPlayType(
+            "application/vnd.apple.mpegurl"
+        )
+    ) {
+
+        video.src =
+            PLAYLIST;
+
+
+        video.addEventListener(
+            "loadedmetadata",
+            function () {
+
+                mostrarEstado(
+                    "Stream cargado.",
+                    "ok"
+                );
+
+                video.play()
+                    .catch(
+                        function () {
+
+                            mostrarEstado(
+                                "Stream cargado. Pulsa Reproducir.",
+                                "ok"
+                            );
+
+                        }
+                    );
+
+            },
+            {
+                once: true
+            }
+        );
+
+
+        video.addEventListener(
+            "error",
+            function () {
+
+                console.error(
+                    "VIDEO ERROR:",
+                    video.error
+                );
+
+                mostrarEstado(
+                    "Error del elemento de vídeo.",
+                    "error"
+                );
+
+            },
+            {
+                once: true
+            }
+        );
+
+        return;
+    }
+
+
+    // ========================================================
+    // HLS.JS
+    // ========================================================
+
+    if (
+        typeof Hls === "undefined"
+    ) {
+
+        mostrarEstado(
+            "No se pudo cargar hls.js.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    if (
+        !Hls.isSupported()
+    ) {
+
+        mostrarEstado(
+            "Este navegador no soporta HLS.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    const hls =
+        new Hls({
+
+            enableWorker: true,
+
+            lowLatencyMode: true,
+
+            backBufferLength: 30,
+
+            liveSyncDurationCount: 3,
+
+            liveMaxLatencyDurationCount: 8,
+
+            maxBufferLength: 30,
+
+            maxMaxBufferLength: 60
+
+        });
+
+
+    window.hls =
+        hls;
+
+
+    hls.loadSource(
+        PLAYLIST
+    );
+
+
+    hls.attachMedia(
+        video
+    );
+
+
+    hls.on(
+        Hls.Events.MANIFEST_PARSED,
+        function () {
+
+            mostrarEstado(
+                "M3U8 cargado. Reproduciendo...",
+                "ok"
+            );
+
+            video.play()
+                .catch(
+                    function () {
+
+                        mostrarEstado(
+                            "Stream cargado. Pulsa Reproducir.",
+                            "ok"
+                        );
+
+                    }
+                );
+
+        }
+    );
+
+
+    hls.on(
+        Hls.Events.FRAG_LOADED,
+        function () {
+
+            console.log(
+                "Segmento HLS recibido"
+            );
+
+        }
+    );
+
+
+    hls.on(
+        Hls.Events.ERROR,
+        function (
+            event,
+            data
+        ) {
+
+            console.error(
+                "HLS ERROR:",
+                data
+            );
+
+
+            if (!data.fatal) {
+                return;
+            }
+
+
+            mostrarEstado(
+                "Error HLS: " +
+                (
+                    data.details ||
+                    "error desconocido"
+                ),
+                "error"
+            );
+
+
+            if (
+                data.type ===
+                Hls.ErrorTypes.NETWORK_ERROR
+            ) {
+
+                console.log(
+                    "Reintentando carga..."
+                );
+
+                setTimeout(
+                    function () {
+
+                        if (window.hls) {
+
+                            window.hls.startLoad();
+
+                        }
+
+                    },
+                    2000
+                );
+
+            }
+
+
+            else if (
+                data.type ===
+                Hls.ErrorTypes.MEDIA_ERROR
+            ) {
+
+                console.log(
+                    "Recuperando error de media..."
+                );
+
+                if (window.hls) {
+
+                    window.hls.recoverMediaError();
+
+                }
+
+            }
+
+
+            else {
+
+                console.error(
+                    "Error HLS fatal."
+                );
+
+            }
+
+        }
+    );
+}
+
+
+// ============================================================
+// BOTÓN PLAY
+// ============================================================
+
+document
+    .getElementById("play")
+    .addEventListener(
+        "click",
+        function () {
+
+            video.play()
+                .then(
+                    function () {
+
+                        mostrarEstado(
+                            "Reproduciendo.",
+                            "ok"
+                        );
+
+                    }
+                )
+                .catch(
+                    function (error) {
+
+                        console.error(
+                            error
+                        );
+
+                        mostrarEstado(
+                            "No se pudo iniciar la reproducción.",
+                            "error"
+                        );
+
+                    }
+                );
+
+        }
+    );
+
+
+// ============================================================
+// BOTÓN PAUSE
+// ============================================================
+
+document
+    .getElementById("pause")
+    .addEventListener(
+        "click",
+        function () {
+
+            video.pause();
+
+            mostrarEstado(
+                "Pausado."
+            );
+
+        }
+    );
+
+
+// ============================================================
+// BOTÓN RECARGAR
+// ============================================================
+
+document
+    .getElementById("reload")
+    .addEventListener(
+        "click",
+        function () {
+
+            reproducir();
+
+        }
+    );
+
+
+// ============================================================
+// ERRORES DEL VIDEO
+// ============================================================
+
+video.addEventListener(
+    "waiting",
+    function () {
+
+        mostrarEstado(
+            "Buffering..."
+        );
+
+    }
+);
+
+
+video.addEventListener(
+    "playing",
+    function () {
+
+        mostrarEstado(
+            "Reproduciendo.",
+            "ok"
+        );
+
+    }
+);
+
+
+video.addEventListener(
+    "stalled",
+    function () {
+
+        mostrarEstado(
+            "La transmisión se detuvo temporalmente..."
+        );
+
+    }
+);
+
+
+// ============================================================
+// INICIAR
+// ============================================================
+
+reproducir();
+
+</script>
+
+</body>
+
+</html>

@@ -1,0 +1,2 @@
+﻿fuente,metodo,host,ruta,url,canal,segment_id,http,respuesta,content_type,content_length,x_app,x_version,tiene_x_hash
+entrada_ejemplo.txt,GET,ts7.tvcluboficial.com,/ts/Malcolm_HD/_1309362.ts,http://ts7.tvcluboficial.com/ts/Malcolm_HD/_1309362.ts,Malcolm_HD,1309362,200,OK,video/mp2t,482032,ps,10/1.0.9,SI
